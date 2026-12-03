@@ -8,7 +8,9 @@
 #   the branch DOCKER_DEPLOY_BRANCH ("docker" until the cutover, then main) to
 #   costico-shared-3, over the tailnet.
 #
-# Pull requests from forks run the images job only, without any secret.
+# Every job runs on Ubicloud (the repository variables CI_RUNNER_BUILD, an ARM
+# runner, and CI_RUNNER_DEPLOY), never on GitHub's runners. Pull requests from
+# forks run the images job only, without any secret.
 name: CI/CD
 
 on:
@@ -50,8 +52,8 @@ jobs:
       || github.ref == 'refs/heads/docker'
       || (github.ref == 'refs/heads/main' && vars.DOCKER_DEPLOY == 'true')
     # costico-shared-3 is ARM64: the images are built natively on an ARM runner
-    # (GitHub's are free for a public repository).
-    runs-on: ${{ vars.CI_RUNNER_BUILD || 'ubuntu-24.04-arm' }}
+    # (Ubicloud, CI_RUNNER_BUILD; no fallback to GitHub's runners).
+    runs-on: ${{ vars.CI_RUNNER_BUILD }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -127,7 +129,7 @@ jobs:
     if: >-
       github.event_name == 'push' && vars.DOCKER_DEPLOY == 'true'
       && github.ref_name == (vars.DOCKER_DEPLOY_BRANCH || 'main')
-    runs-on: ${{ vars.CI_RUNNER_DEPLOY || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.CI_RUNNER_DEPLOY || vars.CI_RUNNER }}
     timeout-minutes: 30
     concurrency:
       group: docker-deploy

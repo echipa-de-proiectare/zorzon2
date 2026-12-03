@@ -64,8 +64,8 @@ runs `deploy/docker-deploy.sh`. Then the job checks that `DOCKER_SITE_URL`
 answers 200.
 
 Repository settings: the variables `DOCKER_DEPLOY`, `DOCKER_DEPLOY_BRANCH`,
-`DOCKER_SITE_URL`, `CI_RUNNER_BUILD` (an ARM runner; GitHub's
-`ubuntu-24.04-arm` by default) and the secrets `DOCKER_DEPLOY_SSH_KEY`,
+`DOCKER_SITE_URL`, `CI_RUNNER_BUILD` (an ARM runner on Ubicloud,
+`ubicloud-standard-4-arm`), `CI_RUNNER_DEPLOY` (`ubicloud-standard-2`) and the secrets `DOCKER_DEPLOY_SSH_KEY`,
 `DOCKER_DEPLOY_HOST`, `DOCKER_DEPLOY_KNOWN_HOSTS`, `TS_OAUTH_CLIENT_ID`,
 `TS_OAUTH_SECRET`.
 
