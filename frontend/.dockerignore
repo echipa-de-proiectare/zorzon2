@@ -1,0 +1,6 @@
+# Not in the image: the build reads no .env (src/site.js finds the API from
+# the hostname), dependencies and dist are made inside.
+.env
+.env.*
+node_modules
+dist

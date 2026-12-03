@@ -1,8 +1,7 @@
 import PropTypes from "prop-types";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-const API_URL = import.meta.env.VITE_API_URL; // Access the environment variable
-import { DESIGN_URL, isJewelrySite, JEWELRY_URL } from "../../site";
+import { API_URL, DESIGN_URL, isJewelrySite, JEWELRY_URL } from "../../site";
 import "../styles/Nav.css";
 
 const Nav = ({ about, links }) => {

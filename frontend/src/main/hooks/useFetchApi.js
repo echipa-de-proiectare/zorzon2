@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-const API_URL = import.meta.env.VITE_API_URL;
+import { API_URL } from "../../site";
 
 // Fetch `data` from a Strapi endpoint; a 404 sets notFound instead of error
 const useFetchApi = (path) => {
