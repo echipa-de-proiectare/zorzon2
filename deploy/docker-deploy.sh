@@ -196,7 +196,7 @@ rollback() {
 }
 
 deploy() {
-  local tag=$1 active target
+  local tag=$1 active target service
   export IMAGE_TAG="$tag"
 
   check_database_image
@@ -205,7 +205,7 @@ deploy() {
     log "Building the images ($tag)"
     compose build backend frontend
   else
-    local missing=() service image
+    local missing=() image
     for service in backend frontend; do
       image=$(image_for "$service")
       [[ -n $image ]] || die "no image for $service in the compose file"
