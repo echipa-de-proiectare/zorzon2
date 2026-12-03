@@ -1,0 +1,200 @@
+# Production on a shared host (costico-shared-3): Strapi in two colours, for
+# deploys without downtime, the React site behind nginx, PostgreSQL 15 and
+# Caddy, which routes the names. Backups go to object storage. Configured by
+# .env next to this file (.env.example). See docs/docker.md.
+#
+# Caddy speaks plain HTTP on one loopback port (HTTP_BIND) and nothing else is
+# published: the host's Cloudflare tunnel and the host's own proxy on 80/443
+# send the site's names there.
+#
+# Start, update and roll back through deploy/docker-deploy.sh, not `up -d`: a
+# plain `docker compose up -d` would start both colours.
+#
+# The old stack (docker-compose.prod.yml, Caddy on 80/443) is a different
+# setup on another server and keeps running until the cutover.
+name: edp
+
+x-backend: &backend
+  # CI builds the images and pushes them to GHCR, tagged with the commit
+  # (.github/workflows/ci.yml); deploy/docker-deploy.sh sets IMAGE_TAG and pulls them.
+  # `build` is for a build on the spot: DEPLOY_BUILD=1 deploy/docker-deploy.sh.
+  image: ${BACKEND_IMAGE:-ghcr.io/echipa-de-proiectare/zorzon2-backend}:${IMAGE_TAG:-latest}
+  build:
+    context: backend
+    dockerfile: ../docker/backend/Dockerfile
+  restart: unless-stopped
+  mem_limit: ${BACKEND_MEMORY:-768m}
+  env_file: ${ENV_FILE:-.env}
+  environment:
+    NODE_ENV: production
+    HOST: 0.0.0.0
+    PORT: '1338'
+    DATABASE_CLIENT: postgres
+    DATABASE_HOST: db
+    DATABASE_PORT: '5432'
+    DATABASE_SSL: 'false'
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    # The media library (Strapi's local upload provider).
+    - media:/app/public/uploads
+  # Strapi closes the server and the database pool on SIGTERM.
+  stop_grace_period: 30s
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "require('http').get('http://127.0.0.1:1338/_health', (r) => process.exit(r.statusCode < 300 ? 0 : 1)).on('error', () => process.exit(1))"
+    interval: 5s
+    timeout: 10s
+    retries: 3
+    # Strapi syncs the database schema with the content types at start.
+    start_period: 90s
+
+# pgBackRest's settings from .env, for the db, backup and restore-test
+# services. The rest of its configuration is docker/postgres/pgbackrest.conf.
+x-pgbackrest-env: &pgbackrest-env
+  PGBACKREST_REPO1_S3_BUCKET: ${PGBACKREST_REPO1_S3_BUCKET:-costico-edp-pgbackrest}
+  PGBACKREST_REPO1_S3_KEY: ${PGBACKREST_REPO1_S3_KEY:-}
+  PGBACKREST_REPO1_S3_KEY_SECRET: ${PGBACKREST_REPO1_S3_KEY_SECRET:-}
+  PGBACKREST_REPO1_CIPHER_PASS: ${PGBACKREST_REPO1_CIPHER_PASS:-}
+  # The superuser the db container is created with (there is no "postgres" role).
+  PGBACKREST_PG1_USER: ${DATABASE_USERNAME}
+
+services:
+  # The two colours are identical. Normally one runs and the other is stopped:
+  # a deploy starts the stopped one with the new image, waits until it is
+  # healthy and then stops the old one. Caddy sends requests to whichever
+  # answers (docker/caddy/Caddyfile).
+  backend:
+    <<: *backend
+  backend_green:
+    <<: *backend
+
+  # The site: the React build, served by nginx (frontend/nginx.conf).
+  frontend:
+    image: ${FRONTEND_IMAGE:-ghcr.io/echipa-de-proiectare/zorzon2-frontend}:${IMAGE_TAG:-latest}
+    build:
+      context: frontend
+      dockerfile: ../docker/frontend/Dockerfile
+    restart: unless-stopped
+    mem_limit: ${FRONTEND_MEMORY:-64m}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  db:
+    # PostgreSQL 15 with pgBackRest (docker/postgres/Dockerfile), built on the
+    # host: `pull_policy: build` rebuilds it, from the cache unless the
+    # Dockerfile changed, whenever compose starts the service. The tag is the
+    # major version; deploy/docker-deploy.sh refuses another one.
+    image: edp-db:15
+    build: docker/postgres
+    pull_policy: build
+    restart: unless-stopped
+    mem_limit: ${DB_MEMORY:-384m}
+    # A real init as process 1: pgBackRest's asynchronous archiving leaves a
+    # background process that is handed to process 1 when its parent exits.
+    init: true
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/usr/local/bin/pgbackrest-archive-push %p
+      - -c
+      - archive_timeout=60
+    environment:
+      <<: *pgbackrest-env
+      POSTGRES_DB: ${DATABASE_NAME:?set DATABASE_NAME in .env}
+      POSTGRES_USER: ${DATABASE_USERNAME:?set DATABASE_USERNAME in .env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+    volumes:
+      - pgdata15:/var/lib/postgresql/data
+      # The socket, shared with the backup service: pgBackRest connects through it.
+      - pgsocket:/var/run/postgresql
+      # pgBackRest's queue of WAL segments on their way to the bucket.
+      - pgbackrest_spool:/var/spool/pgbackrest
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  caddy:
+    image: docker.io/library/caddy:2.11.9
+    restart: unless-stopped
+    mem_limit: ${CADDY_MEMORY:-128m}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://zorzon.com.ro, http://design.zorzon.com.ro, http://jewelry.zorzon.com.ro}
+      ADMIN_ADDRESS: ${ADMIN_ADDRESS:-http://admin.zorzon.com.ro}
+      WWW_ADDRESS: ${WWW_ADDRESS:-http://www.zorzon.com.ro}
+    ports:
+      # The only published port: where the tunnel and the host's proxy send the names.
+      - '${HTTP_BIND:-127.0.0.1:8123}:80'
+    volumes:
+      # The directory, not the file: a single-file mount keeps showing the old
+      # file after git replaces it.
+      - ./docker/caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Every night (docker/backup.sh): a pgBackRest backup of the database, the
+  # uploads to the media bucket, and a local dump in BACKUP_DIR kept
+  # BACKUP_KEEP_DAYS days.
+  backup:
+    image: edp-db:15
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: ${BACKUP_MEMORY:-256m}
+    environment:
+      <<: *pgbackrest-env
+      PGHOST: db
+      PGDATABASE: ${DATABASE_NAME}
+      PGUSER: ${DATABASE_USERNAME}
+      PGPASSWORD: ${DATABASE_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+      MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-costico-edp-media}
+      MEDIA_S3_KEY: ${MEDIA_S3_KEY:-}
+      MEDIA_S3_SECRET: ${MEDIA_S3_SECRET:-}
+      MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-nbg1.your-objectstorage.com}
+      MEDIA_S3_REGION: ${MEDIA_S3_REGION:-nbg1}
+      TZ: Europe/Bucharest
+    volumes:
+      - ./docker:/scripts:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - media:/media:ro
+      - pgdata15:/var/lib/postgresql/data:ro
+      - pgsocket:/var/run/postgresql
+    entrypoint: [/bin/bash, /scripts/backup.sh]
+    command: [loop]
+
+  # For deploy/docker-restore-test.sh only: restores a backup from object
+  # storage into a volume the script creates and removes.
+  restore-test:
+    image: edp-db:15
+    pull_policy: never
+    profiles: [restore-test]
+    user: postgres
+    init: true
+    mem_limit: 512m
+    environment:
+      <<: *pgbackrest-env
+      PGUSER: ${DATABASE_USERNAME}
+      PGDATABASE: ${DATABASE_NAME}
+
+volumes:
+  pgdata15: {}
+  pgsocket: {}
+  pgbackrest_spool: {}
+  media: {}
+  caddy_data: {}
+  caddy_config: {}

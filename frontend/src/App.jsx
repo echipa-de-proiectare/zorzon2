@@ -12,9 +12,7 @@ import Services from "./main/components/Services";
 import Choice from "./main/components/Choice";
 import WhatsAppCatalog from "./jewelry/components/WhatsAppCatalog";
 import MovedToDesign from "./main/components/utility/MovedToDesign";
-import { isChoiceSite, isDesignSite, isJewelrySite } from "./site";
-
-const API_URL = import.meta.env.VITE_API_URL; // Access the environment variable
+import { API_URL, isChoiceSite, isDesignSite, isJewelrySite } from "./site";
 
 function App() {
   useEffect(() => {

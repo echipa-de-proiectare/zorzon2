@@ -131,3 +131,5 @@ dist
 .pnp.*
 
 postgres-data
+# The Docker stack: local dumps on the host (BACKUP_DIR)
+/backups/

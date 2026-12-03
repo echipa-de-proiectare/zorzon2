@@ -1,0 +1,187 @@
+# The Docker stack (compose.production.yml, docs/docker.md): images and
+# deploys to costico-shared-3.
+#
+# - `images` builds the Strapi and site images for arm64 (costico-shared-3 is
+#   ARM), rehearses the stack with them (deploy/docker-smoke-test.sh) and, on
+#   a push, publishes them to GHCR, tagged with the commit.
+# - `deploy`, once the repository variable DOCKER_DEPLOY is "true", deploys
+#   the branch DOCKER_DEPLOY_BRANCH ("docker" until the cutover, then main) to
+#   costico-shared-3, over the tailnet.
+#
+# Pull requests from forks run the images job only, without any secret.
+name: CI/CD
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'docker/**'
+      - 'deploy/**'
+      - 'compose.production.yml'
+      - '.github/workflows/ci.yml'
+  push:
+    branches: [main, docker]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'docker/**'
+      - 'deploy/**'
+      - 'compose.production.yml'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+# A newer push to a pull request cancels its older run. Runs on a branch queue
+# up instead, so two deploys never overlap and none is cut short.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Docker images (arm64)
+    # Pull requests, pushes to docker (and to main once it deploys the stack),
+    # and by hand.
+    if: >-
+      github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+      || github.ref == 'refs/heads/docker'
+      || (github.ref == 'refs/heads/main' && vars.DOCKER_DEPLOY == 'true')
+    # costico-shared-3 is ARM64: the images are built natively on an ARM runner
+    # (GitHub's are free for a public repository).
+    runs-on: ${{ vars.CI_RUNNER_BUILD || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BACKEND_IMAGE: ghcr.io/echipa-de-proiectare/zorzon2-backend
+      FRONTEND_IMAGE: ghcr.io/echipa-de-proiectare/zorzon2-frontend
+    steps:
+      - name: The runner is arm64
+        run: |
+          arch=$(uname -m)
+          echo "runner: $arch"
+          [ "$arch" = aarch64 ] || { echo "::error::costico-shared-3 is arm64; set CI_RUNNER_BUILD to an ARM runner."; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The source label links the packages to this repository in GHCR.
+      - name: Build the Strapi image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: docker/backend/Dockerfile
+          load: true
+          tags: ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build the site image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: docker/frontend/Dockerfile
+          load: true
+          tags: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      # The production stack with these images and throwaway data: first
+      # deploy, the sites, the admin and the API through Caddy, a backup, a
+      # second deploy and a rollback.
+      - name: Rehearse the production stack
+        run: deploy/docker-smoke-test.sh "$GITHUB_SHA"
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tagged with the commit (what a deploy pulls) and with the branch name.
+      - name: Push the images
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
+            docker tag "$image:$GITHUB_SHA" "$image:$GITHUB_REF_NAME"
+            docker push "$image:$GITHUB_SHA"
+            docker push "$image:$GITHUB_REF_NAME"
+          done
+
+  # Off until the repository variable DOCKER_DEPLOY is "true". The host's key
+  # and address are the DOCKER_DEPLOY_* repository secrets. The host's SSH port
+  # is reachable only over the tailnet: the job joins it first (TS_OAUTH_*
+  # secrets, tag:ci).
+  deploy:
+    name: Deploy to costico-shared-3
+    needs: images
+    if: >-
+      github.event_name == 'push' && vars.DOCKER_DEPLOY == 'true'
+      && github.ref_name == (vars.DOCKER_DEPLOY_BRANCH || 'main')
+    runs-on: ${{ vars.CI_RUNNER_DEPLOY || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    concurrency:
+      group: docker-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Check the Tailscale secrets
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+        run: |
+          if [ -z "$TS_OAUTH_CLIENT_ID" ] || [ -z "$TS_OAUTH_SECRET" ]; then
+            echo "::error::The Tailscale secrets are not set (TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET); see docs/docker.md."
+            exit 1
+          fi
+
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ secrets.DOCKER_DEPLOY_HOST }}
+
+      # The key can run exactly one command on the host,
+      # deploy/docker-ci-deploy.sh, which receives the commit SHA.
+      - name: Deploy over SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DOCKER_DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DOCKER_DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DOCKER_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::error::The deploy secrets are not set (DOCKER_DEPLOY_SSH_KEY, DOCKER_DEPLOY_HOST, DOCKER_DEPLOY_KNOWN_HOSTS); see docs/docker.md."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
+              "deploy@$DEPLOY_HOST" "$GITHUB_SHA"
+
+      # DOCKER_SITE_URL (a repository variable): where the stack answers
+      # before the cutover (the temporary name on the tunnel).
+      - name: Check that the site answers
+        env:
+          SITE_URL: ${{ vars.DOCKER_SITE_URL || 'https://zorzon.com.ro/' }}
+        run: |
+          for attempt in $(seq 12); do
+            code=$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL" || true)
+            if [ "$code" = 200 ]; then echo "$SITE_URL 200"; exit 0; fi
+            echo "attempt $attempt: $SITE_URL answered $code"
+            sleep 5
+          done
+          echo "::error::$SITE_URL did not answer 200 after the deploy"
+          exit 1

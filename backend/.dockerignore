@@ -1,0 +1,13 @@
+# Not in the image: secrets come from the environment at run time, uploads
+# from the media volume, dependencies and the admin build are made inside.
+.env
+.env.*
+!.env.example
+node_modules
+build
+dist
+.cache
+.strapi
+.tmp
+public/uploads/*
+!public/uploads/.gitkeep
