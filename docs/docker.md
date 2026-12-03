@@ -69,6 +69,8 @@ Repository settings: the variables `DOCKER_DEPLOY`, `DOCKER_DEPLOY_BRANCH`,
 `DOCKER_DEPLOY_HOST`, `DOCKER_DEPLOY_KNOWN_HOSTS`, `TS_OAUTH_CLIENT_ID`,
 `TS_OAUTH_SECRET`.
 
+`DEPLOY_PORT` (a repository variable, optional): the sshd port of the deploy host; unset means 22. Set it to `2222` once port 22 of the tailnet address belongs to Tailscale SSH (decision L-65 in `costico-tm/costico-infrastructure`); the host key is looked up under the bare address (`HostKeyAlias`), so `DOCKER_DEPLOY_KNOWN_HOSTS` stays as it is.
+
 ## Moving the data
 
 From the old server, without stopping it: a dump of the `strapi` database

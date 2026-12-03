@@ -160,6 +160,7 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DOCKER_DEPLOY_SSH_KEY }}
           DEPLOY_HOST: ${{ secrets.DOCKER_DEPLOY_HOST }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DOCKER_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
         run: |
           if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
             echo "::error::The deploy secrets are not set (DOCKER_DEPLOY_SSH_KEY, DOCKER_DEPLOY_HOST, DOCKER_DEPLOY_KNOWN_HOSTS); see docs/docker.md."
@@ -169,7 +170,7 @@ jobs:
           install -m 600 /dev/null ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
+          ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT:-22}" -o HostKeyAlias="$DEPLOY_HOST" -o IdentitiesOnly=yes -o BatchMode=yes \
               -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
               "deploy@$DEPLOY_HOST" "$GITHUB_SHA"
 
