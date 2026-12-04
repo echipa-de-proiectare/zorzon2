@@ -1,9 +1,7 @@
 import PropTypes from "prop-types";
 import usePageMeta from "../hooks/usePageMeta";
-import { DESIGN_URL, JEWELRY_URL } from "../../site";
+import { API_URL, DESIGN_URL, JEWELRY_URL } from "../../site";
 import "../styles/Choice.css";
-
-const API_URL = import.meta.env.VITE_API_URL; // Access the environment variable
 
 // zorzon.com.ro: pick between interior design and jewelry
 function Choice({ about }) {

@@ -6,7 +6,7 @@ import LoadingIcon from "../../elements/loadingIcon";
 import ErrorMessage from "../../elements/ErrorMessage";
 import usePageMeta from "../hooks/usePageMeta";
 
-const API_URL = import.meta.env.VITE_API_URL; // Access the environment variable
+import { API_URL } from "../../site";
 
 function Homepage({ about }) {
   const { loading, error, projects } = useFetchProjectsSpotlight();

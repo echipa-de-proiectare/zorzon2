@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as yup from "yup";
-const API_URL = import.meta.env.VITE_API_URL; // Access the environment variable
+import { API_URL } from "../../site";
 
 // Define the validation schema
 const validationSchema = yup.object({

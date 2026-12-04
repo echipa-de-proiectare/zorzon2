@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL; // Access the environment variable
+import { API_URL } from "../../site";
 
 const FORMATS = ["thumbnail", "small", "medium", "large", "xlarge"];
 
