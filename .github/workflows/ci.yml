@@ -5,8 +5,8 @@
 #   ARM), rehearses the stack with them (deploy/docker-smoke-test.sh) and, on
 #   a push, publishes them to GHCR, tagged with the commit.
 # - `deploy`, once the repository variable DOCKER_DEPLOY is "true", deploys
-#   the branch DOCKER_DEPLOY_BRANCH ("docker" until the cutover, then main) to
-#   costico-shared-3, over the tailnet.
+#   the branch DOCKER_DEPLOY_BRANCH (main) to costico-shared-3, over the
+#   tailnet.
 #
 # Every job runs on Ubicloud (the repository variables CI_RUNNER_BUILD, an ARM
 # runner, and CI_RUNNER_DEPLOY), never on GitHub's runners. Pull requests from
@@ -23,7 +23,7 @@ on:
       - 'compose.production.yml'
       - '.github/workflows/ci.yml'
   push:
-    branches: [main, docker]
+    branches: [main]
     paths:
       - 'backend/**'
       - 'frontend/**'
@@ -45,11 +45,9 @@ permissions:
 jobs:
   images:
     name: Docker images (arm64)
-    # Pull requests, pushes to docker (and to main once it deploys the stack),
-    # and by hand.
+    # Pull requests, pushes to main (once it deploys the stack) and by hand.
     if: >-
       github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-      || github.ref == 'refs/heads/docker'
       || (github.ref == 'refs/heads/main' && vars.DOCKER_DEPLOY == 'true')
     # costico-shared-3 is ARM64: the images are built natively on an ARM runner
     # (Ubicloud, CI_RUNNER_BUILD; no fallback to GitHub's runners).
