@@ -89,13 +89,21 @@ log "Local backup"
 compose exec -T backup /bin/bash /scripts/backup.sh db smoke
 ls "$work/backups"/edp-db-smoke-*.dump >/dev/null || die "no dump in BACKUP_DIR"
 
-log "Second deploy: the other colour takes over"
+log "Second deploy: the other colour takes over, db keeps running"
+db_started=$(docker inspect -f '{{.State.StartedAt}}' "$(compose ps -q db)")
 deploy/docker-deploy.sh "$tag"
 expect admin.zorzon.com.ro /_health 204
 expect zorzon.com.ro / 200
+[[ $(docker inspect -f '{{.State.StartedAt}}' "$(compose ps -q db)") == "$db_started" ]] \
+  || die "the second deploy restarted db"
 
 log "Rollback"
 deploy/docker-deploy.sh rollback
+expect admin.zorzon.com.ro /_health 204
+expect zorzon.com.ro / 200
+
+log "db-apply with nothing changed"
+deploy/docker-deploy.sh db-apply
 expect admin.zorzon.com.ro /_health 204
 expect zorzon.com.ro / 200
 
