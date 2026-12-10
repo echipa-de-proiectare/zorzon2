@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ZORZON — revenim în curând</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAA8CAMAAADhV0xWAAAAQlBMVEX///8sKCkqJicpJicpJSYoJCUoJSYlISInIyQnJCUtKSomIyMmIyQkICEmIiMkISIrJyglIiMsKSoqJygnJCQuKitSri/0AAAAAXRSTlMAQObYZgAAASxJREFUSMftlusOwiAMhXFSqXPivL3/q7otWWBIu7Ki/vEkm4HBl9PDJZpdk2pvzSyAgwUwQQ4RFx2skPxylCJo1joC2CZnr7ierfqwBfFKfVVqV40W0FYGlG/nyg427MwF4KR0sOlkBEA2v/VtMgM2n8va+6BclvnmnADApYT8FGYqVRcYYdriYJCw0dITEnXT+ywG+HzHJQX3RnhVdbOnhECtbRoieXuwIWKMI/JpxyaO8oOMvw7P+BsGh9GQIyQO2Diy5ZYckFuujBJAK+4UAlDtAH9dwijotQ6sFlAvA8GRVDu4awGgBcjrKge8m8vcQIW3cv0SsBSQTKD2CeMAyYa4hDDrwWSA3HkCzv2kp/lriDrOKF4t54lG/H+q88bG42KYXwAidNzv8QUGqQZV66KHjAAAAABJRU5ErkJggg==">
+<style>
+  /* The maintenance page of zorzon.com.ro, design., jewelry. and admin.: Caddy
+     serves it when Strapi or the site's nginx does not answer (502/503/504,
+     docker/caddy/Caddyfile). One file, nothing loaded from elsewhere. The look
+     is the choice page's (frontend/src/main/styles/Choice.css) on Bulma's
+     font stack; the logo is Strapi's logo_primary. */
+  *, *::before, *::after { box-sizing: border-box; }
+  html { background: #fff; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3.5rem;
+    padding: 3rem 1.5rem;
+    color: #363636;
+    font-family: "Inter", "SF Pro", "Segoe UI", "Roboto", "Oxygen", "Ubuntu",
+      "Helvetica Neue", "Helvetica", "Arial", sans-serif;
+    font-size: 1rem;
+    line-height: 1.5;
+    text-align: center;
+    -webkit-font-smoothing: antialiased;
+  }
+  .logo { margin: 0; }
+  .logo img { display: block; width: 260px; max-width: 70vw; height: auto; }
+  .site { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+  .site[hidden] { display: none; }
+  .site-label {
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    font-size: 1.05rem;
+  }
+  .site-description { font-size: 0.85rem; color: #8a8a8a; }
+  .divider { width: 3rem; height: 1px; background: #dbdbdb; border: 0; margin: 0; }
+  .message { display: flex; flex-direction: column; gap: 0.75rem; max-width: 30rem; }
+  .message h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 400;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+  .message p { margin: 0; font-size: 0.95rem; color: #7a7a7a; }
+  @media (max-width: 768px) {
+    body { gap: 2.5rem; }
+    .logo img { width: 200px; }
+  }
+</style>
+</head>
+<body>
+  <h1 class="logo"><img src="data:image/png;base64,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" alt="ZORZON Studio" width="260" height="91"></h1>
+  <div class="site" id="site" hidden>
+    <span class="site-label" id="site-label"></span>
+    <span class="site-description" id="site-description"></span>
+  </div>
+  <hr class="divider">
+  <div class="message">
+    <h2>Revenim în curând</h2>
+    <p>Lucrăm la site în acest moment. Vă mulțumim pentru răbdare și vă rugăm să reveniți puțin mai târziu.</p>
+  </div>
+  <script>
+    // design. and jewelry. (design-edp., jewelry-edp. on costico.eu) name
+    // their site under the logo, as the sites' own navigation does.
+    (function () {
+      var sites = {
+        design: ["ZORZON Design", "Arhitectură și design interior"],
+        jewelry: ["ZORZON Jewelry", "Bijuterii artizanale"]
+      };
+      var match = /^(design|jewelry)[.-]/.exec(location.hostname);
+      if (!match) return;
+      var site = sites[match[1]];
+      document.getElementById("site-label").textContent = site[0];
+      document.getElementById("site-description").textContent = site[1];
+      document.getElementById("site").hidden = false;
+      document.title = site[0] + " — revenim în curând";
+    })();
+  </script>
+</body>
+</html>
