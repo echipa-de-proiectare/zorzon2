@@ -5,6 +5,8 @@
 #   deploy/docker-deploy.sh <tag>       deploy another image tag (a commit SHA in GHCR)
 #   deploy/docker-deploy.sh rollback    switch back to the previous colour (no pull)
 #
+#   deploy/docker-deploy.sh db-apply    apply a change to the db or backup service, in a window
+#
 #   DEPLOY_BUILD=1 deploy/docker-deploy.sh        build the images here instead of pulling them
 #   DEPLOY_SKIP_BACKUP=1 deploy/docker-deploy.sh  no database dump before the deploy
 #
@@ -156,6 +158,57 @@ check_database_image() {
   fi
 }
 
+# db and backup are started when missing and never recreated by a deploy.
+# Recreating db restarts PostgreSQL and the serving colour loses its
+# connections. The db image is built here, on the host, and a rebuild without
+# the build cache (the hosts prune it every week) gets a new ID even when
+# nothing changed, which compose would take for a change. A real change to
+# either service goes through db_apply, in an announced window.
+start_database() {
+  local image
+  image=$(compose config --images db | head -n1)
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    log "Building $image (not on this host yet)"
+    compose build db
+  fi
+  # --wait: until PostgreSQL accepts connections (its health check).
+  compose up -d --no-recreate --wait db
+  compose up -d --no-recreate --no-deps backup
+  warn_database_drift
+}
+
+# Warns, changes nothing: db or backup runs another definition or image than
+# the compose file and the db image describe (a changed Dockerfile, setting
+# or Compose version).
+warn_database_drift() {
+  local image service c want have
+  image=$(docker image inspect -f '{{.Id}}' "$(compose config --images db | head -n1)" 2>/dev/null || true)
+  for service in db backup; do
+    c=$(container_of "$service")
+    [[ -n $c ]] || continue
+    want=$(compose config --hash "$service" 2>/dev/null | awk '{print $2}')
+    have=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$c")
+    if [[ $want != "$have" || $(docker inspect -f '{{.Image}}' "$c") != "$image" ]]; then
+      warn "$service runs an older definition or image than $COMPOSE_FILE; deploys leave it as it is. In an announced window: deploy/docker-deploy.sh db-apply (docs/docker.md, \"Database changes\")"
+    fi
+  done
+}
+
+# The window for a change to the db or backup service (docker/postgres, their
+# settings in the compose file, a new Compose version): rebuild the db image,
+# recreate what changed. PostgreSQL restarts if db changed: a few seconds
+# without a database; Strapi's connection pool drops the closed connections
+# and opens new ones. Not run by CI.
+db_apply() {
+  check_database_image
+  log "Rebuilding the database image"
+  compose build db
+  log "Recreating db and backup where they changed"
+  compose up -d --no-deps --wait db
+  compose up -d --no-deps backup
+  log "db: $(docker inspect -f '{{.State.StartedAt}}' "$(container_of db)"), backup: $(docker inspect -f '{{.State.StartedAt}}' "$(container_of backup)")"
+}
+
 preflight() {
   command -v docker >/dev/null || die "docker is not installed on this machine"
   docker compose version >/dev/null 2>&1 || die "the docker compose plugin is not installed"
@@ -220,12 +273,7 @@ deploy() {
   fi
 
   log "Database and backups"
-  # Builds the database image first (docker/postgres/Dockerfile; from the
-  # cache unless it changed). A changed image or setting recreates the db
-  # container: PostgreSQL restarts, a few seconds without a database.
-  # --wait: until PostgreSQL accepts connections (its health check).
-  compose up -d --wait db
-  compose up -d backup
+  start_database
 
   if [[ -z ${DEPLOY_SKIP_BACKUP:-} ]]; then
     # Before Strapi changes the schema, so a deploy gone wrong can be undone by
@@ -270,6 +318,7 @@ main() {
   preflight
   case "${1:-}" in
     rollback) rollback ;;
+    db-apply) db_apply ;;
     "") deploy "$(git rev-parse HEAD)" ;;
     *) deploy "$1" ;;
   esac

@@ -42,12 +42,14 @@ are joined with a hyphen:
 deploy/docker-deploy.sh             # the images of the commit checked out
 deploy/docker-deploy.sh <sha>       # another commit's images
 deploy/docker-deploy.sh rollback    # back to the previous colour and its frontend
+deploy/docker-deploy.sh db-apply    # a change to db or backup, in a window (below)
 ```
 
-A deploy pulls both images, takes a dump of the database
-(`backups/edp-db-predeploy-*.dump`), starts the stopped Strapi colour with the
-new image, recreates the frontend, waits until the new colour is healthy and
-Caddy routes to it, then stops the old one. If the new colour does not become
+A deploy starts `db` and `backup` if they are not running (it never recreates
+them, [Database changes](#database-changes)), pulls both images, takes a dump
+of the database (`backups/edp-db-predeploy-*.dump`), starts the stopped Strapi
+colour with the new image, recreates the frontend, waits until the new colour
+is healthy and Caddy routes to it, then stops the old one. If the new colour does not become
 healthy, the old one keeps serving. A rollback does not undo the schema
 changes Strapi made at start.
 
@@ -70,6 +72,31 @@ Repository settings: the variables `DOCKER_DEPLOY`, `DOCKER_DEPLOY_BRANCH`,
 `TS_OAUTH_SECRET`.
 
 `DEPLOY_PORT` (a repository variable, optional): the sshd port of the deploy host; unset means 22. Set it to `2222` once port 22 of the tailnet address belongs to Tailscale SSH (decision L-65 in `costico-tm/costico-infrastructure`); the host key is looked up under the bare address (`HostKeyAlias`), so `DOCKER_DEPLOY_KNOWN_HOSTS` stays as it is.
+
+### Database changes
+
+A deploy never rebuilds the `db` image or recreates `db` and `backup`: it
+starts them with `--no-recreate`, and builds `edp-db:15` only on a host that
+does not have it yet. Recreating `db` restarts PostgreSQL, and the Strapi
+colour that serves loses its connections. Before this rule two things
+recreated it with nothing changed in the repository: a rebuild without the
+build cache, which the hosts prune every week, gives the image a new ID; and a
+new Docker Compose version computes the `config-hash` label differently.
+
+When `db` or `backup` runs another definition or image than
+`compose.production.yml` and `docker/postgres/` describe, the deploy prints a
+warning and goes on. The change is applied in an announced window, away from
+`BACKUP_HOUR`:
+
+```bash
+deploy/docker-deploy.sh db-apply
+```
+
+It rebuilds the image and recreates `db` and `backup` where they changed.
+PostgreSQL is down for a few seconds; Strapi's connection pool (knex) drops
+the connections the restart closed and opens new ones, though a request that
+was using one at that moment fails. A new major version of PostgreSQL is not a
+`db-apply`: it needs a dump and a restore (the deploy refuses it).
 
 ## Maintenance page
 

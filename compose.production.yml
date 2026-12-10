@@ -89,12 +89,12 @@ services:
 
   db:
     # PostgreSQL 15 with pgBackRest (docker/postgres/Dockerfile), built on the
-    # host: `pull_policy: build` rebuilds it, from the cache unless the
-    # Dockerfile changed, whenever compose starts the service. The tag is the
+    # host only when the image is missing. A deploy never rebuilds or recreates
+    # it: a change is applied with `deploy/docker-deploy.sh db-apply`, in an
+    # announced window (docs/docker.md, "Database changes"). The tag is the
     # major version; deploy/docker-deploy.sh refuses another one.
     image: edp-db:15
     build: docker/postgres
-    pull_policy: build
     restart: unless-stopped
     mem_limit: ${DB_MEMORY:-384m}
     # A real init as process 1: pgBackRest's asynchronous archiving leaves a
