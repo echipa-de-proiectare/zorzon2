@@ -7,7 +7,8 @@
 #
 # First deploy (Strapi creates its schema in an empty database), the three
 # sites, the admin panel, the API, a sitemap and the www redirect through
-# Caddy, a local backup, a second deploy (the other colour) and a rollback.
+# Caddy, a local backup, a second deploy (the other colour), a rollback and the
+# maintenance page with the app stopped.
 # Everything runs under its own compose project name and is removed at the end.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
@@ -97,5 +98,26 @@ log "Rollback"
 deploy/docker-deploy.sh rollback
 expect admin.zorzon.com.ro /_health 204
 expect zorzon.com.ro / 200
+
+# Caddy waits up to 20 s for a colour of Strapi (lb_try_duration), hence -m 40.
+# With Strapi stopped the code is 502 (the colour cannot be reached) or 503
+# (both already failed the health check): either way, the page.
+page() {  # $1 host, $2 path, $3 the codes allowed (a pattern): the maintenance page
+  local out code
+  out=$(curl -sS -m 40 -w '\n%{http_code}' -H "Host: $1" "http://127.0.0.1:$port$2" || true)
+  code=${out##*$'\n'}
+  # shellcheck disable=SC2053 # $3 is a pattern
+  [[ $code == $3 && $out == *'Revenim în curând'* ]] \
+    || die "$1$2 answered $code, not $3 with the maintenance page"
+  echo "$1$2 $code, the maintenance page"
+}
+
+log "Maintenance page: Strapi stopped, then the frontend too"
+compose stop backend backend_green
+page zorzon.com.ro / '50[23]'
+page design.zorzon.com.ro /portofoliu '50[23]'
+page admin.zorzon.com.ro /api/about '50[23]'
+compose stop frontend
+page jewelry.zorzon.com.ro /assets/missing.js 502
 
 log "Rehearsal passed"

@@ -8,6 +8,10 @@
 #                   jewelry.), which src/site.js tells apart by hostname
 #   ADMIN_ADDRESS   Strapi: the admin panel, the API and the uploads
 #   WWW_ADDRESS     redirected to the choice page
+#
+# When Strapi or the site's nginx does not answer, the sites and admin. show
+# the maintenance page (deploy/mentenanta/index.html, mounted at
+# /srv/mentenanta): a maintenance window stops the app and keeps Caddy up.
 {
 	# Believe X-Forwarded-Proto only from a proxy on a private address (both
 	# the tunnel's connector and the host's proxy reach Caddy through Docker's
@@ -40,6 +44,26 @@
 	}
 }
 
+# The React app: nginx with the SPA fallback, cache headers, old redirects.
+(frontend) {
+	reverse_proxy frontend:80 {
+		header_up X-Forwarded-For {client_ip}
+		lb_try_duration 10s
+	}
+}
+
+# The maintenance page instead of Caddy's empty 502/503/504. file_server keeps
+# the error's status code.
+(mentenanta) {
+	handle_errors 502 503 504 {
+		root * /srv/mentenanta
+		rewrite * /index.html
+		header Cache-Control "no-store"
+		header Retry-After "300"
+		file_server
+	}
+}
+
 {$SITE_ADDRESS} {
 	import hsts
 	encode zstd gzip
@@ -59,13 +83,42 @@
 		import strapi
 	}
 
-	# The React app (nginx: SPA fallback, cache headers, old redirects).
-	handle {
-		reverse_proxy frontend:80 {
-			header_up X-Forwarded-For {client_ip}
-			lb_try_duration 10s
+	# The React app only shows its pages with Strapi's data: before a page
+	# (not its files), ask Strapi's health check. With no colour up, that ends
+	# in a 502/503 and the maintenance page, not in an app with nothing in it.
+	@page {
+		method GET HEAD
+		not path /assets/* /static/*
+		not path_regexp \.[A-Za-z0-9]+$
+	}
+	handle @page {
+		reverse_proxy backend:1338 backend_green:1338 {
+			method GET
+			rewrite /_health
+			lb_policy first
+			lb_try_duration 20s
+			lb_try_interval 250ms
+			health_uri /_health
+			health_interval 2s
+			health_timeout 3s
+			fail_duration 5s
+			# Strapi is up: on to the React app.
+			@up status 2xx
+			handle_response @up {
+				import frontend
+			}
+			handle_response {
+				error 503
+			}
 		}
 	}
+
+	# The app's files (/assets/, images, robots.txt) and the rest.
+	handle {
+		import frontend
+	}
+
+	import mentenanta
 
 	log {
 		output stdout
@@ -76,6 +129,7 @@
 	import hsts
 	encode zstd gzip
 	import strapi
+	import mentenanta
 
 	log {
 		output stdout

@@ -142,6 +142,8 @@ services:
       # The directory, not the file: a single-file mount keeps showing the old
       # file after git replaces it.
       - ./docker/caddy:/etc/caddy:ro
+      # The maintenance page, shown when Strapi or the frontend does not answer.
+      - ./deploy/mentenanta:/srv/mentenanta:ro
       - caddy_data:/data
       - caddy_config:/config
 

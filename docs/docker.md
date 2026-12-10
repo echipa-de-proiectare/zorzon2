@@ -71,6 +71,36 @@ Repository settings: the variables `DOCKER_DEPLOY`, `DOCKER_DEPLOY_BRANCH`,
 
 `DEPLOY_PORT` (a repository variable, optional): the sshd port of the deploy host; unset means 22. Set it to `2222` once port 22 of the tailnet address belongs to Tailscale SSH (decision L-65 in `costico-tm/costico-infrastructure`); the host key is looked up under the bare address (`HostKeyAlias`), so `DOCKER_DEPLOY_KNOWN_HOSTS` stays as it is.
 
+## Maintenance page
+
+When Strapi or the site's nginx does not answer, Caddy shows
+`deploy/mentenanta/index.html` (mounted at `/srv/mentenanta`) with the error's
+code (502, 503 or 504), `Cache-Control: no-store` and `Retry-After: 300`, on the
+three sites and on admin.; www. keeps redirecting. One file, nothing loaded from
+elsewhere: the logo and the favicon are inline, the fonts are the system's (as
+Bulma's). design. and jewelry. name their site under the logo (a small inline
+script reads the hostname).
+
+The React app shows nothing without Strapi's data, so before a page (a GET or
+HEAD that is not under `/assets/` or `/static/` and has no file extension)
+Caddy asks Strapi's `/_health`: with no colour up, the page is the maintenance
+page, not an empty app. That costs one request to Strapi on the same network
+per page. The app's files are served without asking.
+
+With no colour of Strapi up, the page comes after Caddy's `lb_try_duration`
+(20 s); with the frontend down, after 10 s. `deploy/docker-smoke-test.sh`
+checks both.
+
+A maintenance window stops the app and keeps Caddy up:
+
+```bash
+docker compose -f compose.production.yml stop backend backend_green frontend
+# ... the work ...
+deploy/docker-deploy.sh             # starts a colour and the frontend again
+```
+
+Screenshots: `docs/mentenanta/`.
+
 ## Moving the data
 
 From the old server, without stopping it: a dump of the `strapi` database
