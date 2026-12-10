@@ -62,8 +62,12 @@ trap cleanup EXIT
 
 restore_test() { compose run --rm --no-deps -T --volume "$volume:$DATA" restore-test "$@"; }
 
+# Built only when missing, as the deploy does: a rebuild without the build
+# cache gives the image a new ID, and every deploy would then warn that db
+# runs an older image (docs: "Database changes").
 log "Database image"
-compose build --quiet db
+docker image inspect "$(compose config --images db | head -n1)" >/dev/null 2>&1 \
+  || compose build --quiet db
 
 log "What the repository holds"
 compose run --rm --no-deps -T restore-test pgbackrest --stanza=edp info
